@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>WS Calculator</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Bebas+Neue&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet"/>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0c0c0e;
+  --panel:    #111116;
+  --border:   #1e1e2a;
+  --green:    #39ff6e;
+  --orange:   #ff7c3a;
+  --blue:     #3ab4ff;
+  --red:      #ff4c6a;
+  --dim:      #3a3a50;
+  --text:     #d4d4e8;
+  --muted:    #55556a;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* scanline overlay */
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.08) 2px,
+    rgba(0,0,0,0.08) 4px
+  );
+  pointer-events: none;
+  z-index: 100;
+}
+
+/* noise texture */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 99;
+}
+
+.shell {
+  width: 520px;
+  animation: boot 0.5s ease both;
+}
+
+@keyframes boot {
+  from { opacity: 0; transform: scale(0.97) translateY(16px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ── Top bar ── */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 14px 14px 0 0;
+}
+
+.topbar-title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 18px;
+  letter-spacing: 3px;
+  color: var(--green);
+  text-shadow: 0 0 12px rgba(57,255,110,0.5);
+}
+
+.status-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  background: rgba(0,0,0,0.4);
+  padding: 5px 11px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  transition: color 0.3s;
+}
+
+.led {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.led.on  { background: var(--green); box-shadow: 0 0 8px var(--green), 0 0 16px rgba(57,255,110,0.3); animation: blink 2.5s ease infinite; }
+.led.err { background: var(--red);   box-shadow: 0 0 8px var(--red); }
+
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.45} }
+
+/* ── Main panel ── */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 32px 36px 28px;
+}
+
+/* ── Input row ── */
+.inputs {
+  display: grid;
+  grid-template-columns: 1fr 44px 1fr;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 20px;
+}
+
+.field { display: flex; flex-direction: column; gap: 7px; }
+
+.field-label {
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+input[type="number"] {
+  background: #08080b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 13px 14px;
+  color: var(--green);
+  font-family: 'DM Mono', monospace;
+  font-size: 22px;
+  font-weight: 500;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  width: 100%;
+}
+input[type="number"]:focus {
+  border-color: rgba(57,255,110,0.4);
+  box-shadow: 0 0 0 3px rgba(57,255,110,0.08), inset 0 0 20px rgba(57,255,110,0.03);
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+.op-badge {
+  align-self: flex-end;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'DM Mono', monospace;
+  font-size: 26px;
+  color: var(--orange);
+  text-shadow: 0 0 14px rgba(255,124,58,0.6);
+  transition: all 0.25s;
+}
+
+/* ── Select ── */
+.select-wrap { margin-bottom: 20px; }
+
+select {
+  width: 100%;
+  background: #08080b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 13px 42px 13px 16px;
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' stroke='%233ab4ff' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 15px center;
+  transition: border-color 0.2s;
+}
+select:focus { border-color: rgba(58,180,255,0.4); }
+select option { background: #111116; }
+
+/* ── Button ── */
+.calc-btn {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 8px;
+  background: var(--green);
+  color: #050805;
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 20px;
+  letter-spacing: 3px;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s, opacity 0.2s;
+  margin-bottom: 28px;
+  box-shadow: 0 4px 24px rgba(57,255,110,0.25);
+}
+.calc-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 32px rgba(57,255,110,0.4);
+}
+.calc-btn:active:not(:disabled) { transform: translateY(0); }
+.calc-btn:disabled { opacity: 0.3; cursor: not-allowed; box-shadow: none; }
+
+/* ── Result ── */
+.result-area {
+  background: #08080b;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 22px 20px;
+  text-align: center;
+  min-height: 94px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: border-color 0.3s;
+  position: relative;
+  overflow: hidden;
+}
+
+.result-area::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 50% 120%, rgba(57,255,110,0.04), transparent 70%);
+  transition: opacity 0.3s;
+  opacity: 0;
+}
+
+.result-area.has-result::before { opacity: 1; }
+.result-area.has-result { border-color: rgba(57,255,110,0.2); }
+.result-area.has-error  { border-color: rgba(255,76,106,0.3); }
+.result-area.has-error::before {
+  background: radial-gradient(ellipse at 50% 120%, rgba(255,76,106,0.05), transparent 70%);
+  opacity: 1;
+}
+
+.result-expr {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+
+.result-number {
+  font-family: 'DM Mono', monospace;
+  font-size: 46px;
+  font-weight: 500;
+  color: var(--green);
+  text-shadow: 0 0 24px rgba(57,255,110,0.45);
+  line-height: 1;
+  transition: color 0.3s;
+}
+
+.result-number.idle { color: var(--dim); font-size: 28px; text-shadow: none; }
+.result-number.error { color: var(--red); font-size: 14px; text-shadow: none; font-weight: 400; line-height: 1.4; }
+
+.pop { animation: popIn 0.35s cubic-bezier(0.34,1.56,0.64,1) both; }
+@keyframes popIn {
+  from { transform: scale(0.75); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+
+/* ── History ── */
+.history {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}
+.history-header {
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.history-list { display: flex; flex-direction: column; gap: 4px; max-height: 108px; overflow-y: auto; }
+.history-list::-webkit-scrollbar { width: 3px; }
+.history-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.h-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 5px;
+  animation: slideIn 0.3s ease both;
+  transition: background 0.15s;
+}
+.h-row:hover { background: rgba(255,255,255,0.02); }
+@keyframes slideIn { from { opacity:0; transform: translateX(-8px); } to { opacity:1; } }
+
+.h-expr { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); }
+.h-res  { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--blue); }
+.h-empty { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--dim); text-align: center; padding: 8px 0; }
+
+/* ── Bottom bar ── */
+.bottombar {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 14px 14px;
+  padding: 8px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.bottombar-info {
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 1px;
+}
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="topbar-title">WS / CALC</div>
+    <div class="status-pill">
+      <div class="led" id="led"></div>
+      <span id="statusTxt">connecting…</span>
+    </div>
+  </div>
+
+  <!-- Main panel -->
+  <div class="panel">
+
+    <!-- Inputs -->
+    <div class="inputs">
+      <div class="field">
+        <span class="field-label">Operand A</span>
+        <input type="number" id="num1" placeholder="0"/>
+      </div>
+      <div class="op-badge" id="opBadge">+</div>
+      <div class="field">
+        <span class="field-label">Operand B</span>
+        <input type="number" id="num2" placeholder="0"/>
+      </div>
+    </div>
+
+    <!-- Operation dropdown -->
+    <div class="select-wrap">
+      <select id="operation" onchange="syncBadge()">
+        <option value="add">      ＋  Addition</option>
+        <option value="subtract"> －  Subtraction</option>
+        <option value="multiply"> ×   Multiplication</option>
+        <option value="divide">   ÷   Division</option>
+      </select>
+    </div>
+
+    <!-- Calculate button -->
+    <button class="calc-btn" id="calcBtn" onclick="calculate()" disabled>
+      CALCULATE
+    </button>
+
+    <!-- Result -->
+    <div class="result-area" id="resultArea">
+      <div class="result-number idle" id="resultNumber">—</div>
+    </div>
+
+    <!-- History -->
+    <div class="history">
+      <div class="history-header">History</div>
+      <div class="history-list" id="histList">
+        <div class="h-empty">No calculations yet</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Bottom bar -->
+  <div class="bottombar">
+    <span class="bottombar-info">ws://localhost:3000</span>
+    <span class="bottombar-info" id="pingTxt">—</span>
+  </div>
+
+</div>
+
+<script>
+  const opSymbols = { add:'+', subtract:'−', multiply:'×', divide:'÷' };
+  let ws, history = [], reconnectTimer;
+
+  /* ── Sync operator badge with dropdown ── */
+  function syncBadge() {
+    document.getElementById('opBadge').textContent =
+      opSymbols[document.getElementById('operation').value];
+  }
+
+  /* ── WebSocket connection ── */
+  function connect() {
+    const led    = document.getElementById('led');
+    const stTxt  = document.getElementById('statusTxt');
+    const btn    = document.getElementById('calcBtn');
+
+    ws = new WebSocket('ws://localhost:3000');
+
+    ws.onopen = () => {
+      led.className = 'led on';
+      stTxt.textContent = 'connected';
+      btn.disabled = false;
+      clearTimeout(reconnectTimer);
+    };
+
+    ws.onclose = () => {
+      led.className = 'led err';
+      stTxt.textContent = 'disconnected';
+      btn.disabled = true;
+      reconnectTimer = setTimeout(connect, 3000);
+    };
+
+    ws.onerror = () => {
+      led.className = 'led err';
+      stTxt.textContent = 'error';
+    };
+
+    ws.onmessage = (evt) => {
+      const data = JSON.parse(evt.data);
+      const area   = document.getElementById('resultArea');
+      const numEl  = document.getElementById('resultNumber');
+
+      // Latency badge
+      if (data.timestamp) {
+        document.getElementById('pingTxt').textContent =
+          `ping ${Date.now() - data.timestamp}ms`;
+      }
+
+      if (data.error) {
+        area.className = 'result-area has-error';
+        numEl.className = 'result-number error';
+        numEl.textContent = data.error;
+        // Clear expression
+        const exprEl = area.querySelector('.result-expr');
+        if (exprEl) exprEl.remove();
+      } else {
+        area.className = 'result-area has-result';
+
+        // Expression line
+        let exprEl = area.querySelector('.result-expr');
+        if (!exprEl) {
+          exprEl = document.createElement('div');
+          exprEl.className = 'result-expr';
+          area.insertBefore(exprEl, numEl);
+        }
+        exprEl.textContent = data.expression;
+
+        // Result number
+        numEl.className = 'result-number pop';
+        numEl.textContent = formatNum(data.result);
+
+        // Re-trigger animation
+        numEl.classList.remove('pop');
+        void numEl.offsetWidth;
+        numEl.classList.add('pop');
+
+        // Push to history
+        history.unshift({ expr: data.expression, result: formatNum(data.result) });
+        if (history.length > 8) history.pop();
+        renderHistory();
+      }
+    };
+  }
+
+  /* ── Format number ── */
+  function formatNum(n) {
+    if (Number.isInteger(n)) return n.toLocaleString();
+    return parseFloat(n.toFixed(8)).toLocaleString(undefined, { maximumFractionDigits: 8 });
+  }
+
+  /* ── Send calculation ── */
+  function calculate() {
+    const num1 = document.getElementById('num1').value.trim();
+    const num2 = document.getElementById('num2').value.trim();
+    const op   = document.getElementById('operation').value;
+
+    if (num1 === '' || num2 === '') {
+      showInputError(); return;
+    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    ws.send(JSON.stringify({ num1, num2, operation: op }));
+  }
+
+  function showInputError() {
+    const area  = document.getElementById('resultArea');
+    const numEl = document.getElementById('resultNumber');
+    area.className = 'result-area has-error';
+    numEl.className = 'result-number error';
+    numEl.textContent = 'Please fill in both number fields.';
+  }
+
+  /* ── Render history ── */
+  function renderHistory() {
+    const list = document.getElementById('histList');
+    list.innerHTML = history.map(h =>
+      `<div class="h-row">
+        <span class="h-expr">${h.expr}</span>
+        <span class="h-res">= ${h.result}</span>
+       </div>`
+    ).join('');
+  }
+
+  /* ── Enter key shortcut ── */
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !document.getElementById('calcBtn').disabled) calculate();
+  });
+
+  connect();
+</script>
+</body>
+</html>
